@@ -1,0 +1,718 @@
+-- ================================================
+-- MM2 AFK OTOMATİK BOT v3.0
+-- "İNSAN GİBİ OYNA" - UYUURKEN BİLE KAZAN
+-- ================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+local UserInputService = game:GetService("UserInputService")
+local Camera = workspace.CurrentCamera
+local TweenService = game:GetService("TweenService")
+local PathfindingService = game:GetService("PathfindingService")
+
+-- ================================================
+-- AYARLAR (Hepsini AÇ)
+-- ================================================
+
+local Settings = {
+    BotActive = true,          -- Botu başlat/durdur
+    AutoMurderer = true,       -- Katil isen otomatik öldür
+    AutoSheriff = true,        -- Sheriff isen otomatik ateş et
+    AutoInnocent = true,       -- Masum isen kaç ve saklan
+    AutoCollect = true,        -- Coin topla
+    AutoWalk = true,           -- Rastgele yürü (insan gibi)
+    AutoJump = true,           -- Rastgele zıpla
+    AutoLook = true,           -- Rastgele etrafa bak
+    Aimbot = true,             -- Otomatik nişan alma
+    ESP = true,                -- Tüm oyuncuları göster
+    SpeedBoost = true,         -- Hız artırma
+    KillRange = 20,            -- Öldürme menzili
+    WalkSpeed = 18,            -- Yürüme hızı (normal 16)
+    JumpPower = 55,            -- Zıplama gücü (normal 50)
+    ReactionTime = 0.3,        -- Tepki süresi (insan gibi)
+}
+
+-- ================================================
+-- DEĞİŞKENLER
+-- ================================================
+
+local humanLikeTimer = 0
+local randomTargets = {}
+local currentTarget = nil
+local lastAction = 0
+local isMoving = false
+local isJumping = false
+local walkDirection = Vector3.new(0, 0, 0)
+
+-- ================================================
+-- ROL KONTROLÜ
+-- ================================================
+
+local function GetMyRole()
+    local char = LocalPlayer.Character
+    if not char then return "Innocent" end
+    
+    local backpack = char:FindFirstChild("Backpack")
+    if not backpack then return "Innocent" end
+    
+    for _, tool in pairs(backpack:GetChildren()) do
+        if tool:IsA("Tool") then
+            if tool.Name:lower():find("knife") or tool.Name:lower():find("blade") then
+                return "Murderer"
+            elseif tool.Name:lower():find("gun") or tool.Name:lower():find("pistol") then
+                return "Sheriff"
+            end
+        end
+    end
+    
+    -- Envanterde de kontrol et
+    for _, tool in pairs(char:GetChildren()) do
+        if tool:IsA("Tool") then
+            if tool.Name:lower():find("knife") or tool.Name:lower():find("blade") then
+                return "Murderer"
+            elseif tool.Name:lower():find("gun") or tool.Name:lower():find("pistol") then
+                return "Sheriff"
+            end
+        end
+    end
+    
+    return "Innocent"
+end
+
+-- ================================================
+-- OYUNCU LİSTESİNİ AL (ESP İÇİN)
+-- ================================================
+
+local function GetAlivePlayers()
+    local alive = {}
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            local char = player.Character
+            if char and char:FindFirstChild("Humanoid") and char.Humanoid.Health > 0 then
+                table.insert(alive, player)
+            end
+        end
+    end
+    return alive
+end
+
+-- ================================================
+-- ESP (TÜM OYUNCULARI GÖSTER)
+-- ================================================
+
+local ESPObjects = {}
+
+local function CreateESP()
+    if not Settings.ESP then
+        for _, data in pairs(ESPObjects) do
+            if data then pcall(function() data:Destroy() end) end
+        end
+        ESPObjects = {}
+        return
+    end
+    
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            local char = player.Character
+            if char and char:FindFirstChild("HumanoidRootPart") then
+                if not ESPObjects[player] then
+                    local bill = Instance.new("BillboardGui")
+                    bill.Size = UDim2.new(0, 150, 0, 50)
+                    bill.StudsOffset = Vector3.new(0, 3, 0)
+                    bill.AlwaysOnTop = true
+                    bill.Adornee = char
+                    bill.Parent = char
+                    
+                    local frame = Instance.new("Frame")
+                    frame.Size = UDim2.new(1, 0, 1, 0)
+                    frame.BackgroundTransparency = 0.2
+                    frame.BackgroundColor3 = Color3.new(1, 0, 0)
+                    frame.BorderSizePixel = 2
+                    frame.BorderColor3 = Color3.new(1, 1, 1)
+                    frame.Parent = bill
+                    
+                    -- Rol etiketi
+                    local roleLabel = Instance.new("TextLabel")
+                    roleLabel.Size = UDim2.new(1, 0, 0.4, 0)
+                    roleLabel.Position = UDim2.new(0, 0, 0, 0)
+                    roleLabel.BackgroundTransparency = 1
+                    roleLabel.Text = "???"
+                    roleLabel.TextColor3 = Color3.new(1, 1, 1)
+                    roleLabel.TextScaled = true
+                    roleLabel.Font = Enum.Font.SourceSansBold
+                    roleLabel.Parent = frame
+                    
+                    -- İsim etiketi
+                    local nameLabel = Instance.new("TextLabel")
+                    nameLabel.Size = UDim2.new(1, 0, 0.4, 0)
+                    nameLabel.Position = UDim2.new(0, 0, 0.4, 0)
+                    nameLabel.BackgroundTransparency = 1
+                    nameLabel.Text = player.Name
+                    nameLabel.TextColor3 = Color3.new(1, 1, 1)
+                    nameLabel.TextScaled = true
+                    nameLabel.Font = Enum.Font.SourceSans
+                    nameLabel.Parent = frame
+                    
+                    -- Mesafe
+                    local distLabel = Instance.new("TextLabel")
+                    distLabel.Size = UDim2.new(1, 0, 0.3, 0)
+                    distLabel.Position = UDim2.new(0, 0, 0.7, 0)
+                    distLabel.BackgroundTransparency = 1
+                    distLabel.Text = "0m"
+                    distLabel.TextColor3 = Color3.new(0.8, 0.8, 0.8)
+                    distLabel.TextScaled = true
+                    distLabel.Font = Enum.Font.SourceSans
+                    distLabel.Parent = frame
+                    
+                    ESPObjects[player] = {
+                        Billboard = bill,
+                        Frame = frame,
+                        RoleLabel = roleLabel,
+                        NameLabel = nameLabel,
+                        DistLabel = distLabel,
+                        Character = char
+                    }
+                end
+                
+                -- Mesafe güncelle
+                local localChar = LocalPlayer.Character
+                if localChar and localChar:FindFirstChild("HumanoidRootPart") and ESPObjects[player].DistLabel then
+                    local dist = (char.HumanoidRootPart.Position - localChar.HumanoidRootPart.Position).Magnitude
+                    ESPObjects[player].DistLabel.Text = string.format("%.1fm", dist)
+                end
+                
+                -- Rol kontrolü (katil mi?)
+                local isMurderer = false
+                local backpack = char:FindFirstChild("Backpack")
+                if backpack then
+                    for _, tool in pairs(backpack:GetChildren()) do
+                        if tool:IsA("Tool") and (tool.Name:lower():find("knife") or tool.Name:lower():find("blade")) then
+                            isMurderer = true
+                            break
+                        end
+                    end
+                end
+                if ESPObjects[player].RoleLabel then
+                    ESPObjects[player].RoleLabel.Text = isMurderer and "🔪 KATİL" or "👤"
+                    ESPObjects[player].Frame.BackgroundColor3 = isMurderer and Color3.new(1, 0, 0) or Color3.new(0, 0.5, 0)
+                end
+            end
+        end
+    end
+end
+
+-- ================================================
+-- EN YAKIN OYUNCUYU BUL
+-- ================================================
+
+local function GetClosestPlayer(ignoreTeam)
+    local closest = nil
+    local shortest = math.huge
+    local localChar = LocalPlayer.Character
+    if not localChar then return nil end
+    local hrp = localChar:FindFirstChild("HumanoidRootPart")
+    if not hrp then return nil end
+    
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            local char = player.Character
+            if char and char:FindFirstChild("HumanoidRootPart") and char:FindFirstChild("Humanoid") and char.Humanoid.Health > 0 then
+                if ignoreTeam and LocalPlayer.Team and player.Team and LocalPlayer.Team == player.Team then
+                    continue
+                end
+                local dist = (char.HumanoidRootPart.Position - hrp.Position).Magnitude
+                if dist < shortest then
+                    shortest = dist
+                    closest = player
+                end
+            end
+        end
+    end
+    
+    return closest, shortest
+end
+
+-- ================================================
+-- KATİL OTOMATİK ÖLDÜRME
+-- ================================================
+
+local function AutoMurderer()
+    if not Settings.AutoMurderer then return end
+    if GetMyRole() ~= "Murderer" then return end
+    
+    local target, dist = GetClosestPlayer(true)
+    if not target then return end
+    if dist > Settings.KillRange then return end
+    
+    local localChar = LocalPlayer.Character
+    if not localChar then return end
+    
+    -- Silahı bul
+    local weapon = nil
+    for _, tool in pairs(localChar:GetChildren()) do
+        if tool:IsA("Tool") and (tool.Name:lower():find("knife") or tool.Name:lower():find("blade")) then
+            weapon = tool
+            break
+        end
+    end
+    
+    if not weapon then return end
+    
+    -- Hedefe doğru dön
+    local hrp = localChar:FindFirstChild("HumanoidRootPart")
+    if hrp and target.Character and target.Character:FindFirstChild("HumanoidRootPart") then
+        local targetPos = target.Character.HumanoidRootPart.Position
+        hrp.CFrame = CFrame.new(hrp.Position, targetPos)
+        
+        -- İnsan gibi tepki süresi
+        wait(Settings.ReactionTime)
+        
+        -- Saldırı
+        local attackEvent = game:GetService("ReplicatedStorage"):FindFirstChild("AttackEvent")
+        if attackEvent then
+            attackEvent:FireServer(target.Character)
+            print("🔪 " .. target.Name .. " öldürüldü!")
+        end
+    end
+end
+
+-- ================================================
+-- SHERIFF OTOMATİK ATEŞ ETME
+-- ================================================
+
+local function AutoSheriff()
+    if not Settings.AutoSheriff then return end
+    if GetMyRole() ~= "Sheriff" then return end
+    
+    local target, dist = GetClosestPlayer(true)
+    if not target then return end
+    if dist > 50 then return end
+    
+    local targetChar = target.Character
+    if not targetChar or not targetChar:FindFirstChild("HumanoidRootPart") then return end
+    
+    -- Hedefe nişan al
+    if Settings.Aimbot then
+        local targetPos = targetChar.HumanoidRootPart.Position + Vector3.new(0, 1.5, 0)
+        Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, targetPos)
+    end
+    
+    -- İnsan gibi tepki süresi
+    wait(Settings.ReactionTime)
+    
+    -- Otomatik ateş et
+    local localChar = LocalPlayer.Character
+    if localChar then
+        local weapon = localChar:FindFirstChildOfClass("Tool")
+        if weapon and weapon.Name:lower():find("gun") then
+            local shootEvent = game:GetService("ReplicatedStorage"):FindFirstChild("ShootEvent")
+            if shootEvent then
+                shootEvent:FireServer(targetChar)
+                print("🔫 " .. target.Name .. " vuruldu!")
+            end
+        end
+    end
+end
+
+-- ================================================
+-- MASUM OTOMATİK KAÇIŞ
+-- ================================================
+
+local function AutoInnocent()
+    if not Settings.AutoInnocent then return end
+    if GetMyRole() ~= "Innocent" then return end
+    
+    local localChar = LocalPlayer.Character
+    if not localChar then return end
+    local hrp = localChar:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    
+    -- Katil ara
+    local murderer = nil
+    local shortest = math.huge
+    
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            local char = player.Character
+            if char and char:FindFirstChild("HumanoidRootPart") then
+                local isMurderer = false
+                local backpack = char:FindFirstChild("Backpack")
+                if backpack then
+                    for _, tool in pairs(backpack:GetChildren()) do
+                        if tool:IsA("Tool") and (tool.Name:lower():find("knife") or tool.Name:lower():find("blade")) then
+                            isMurderer = true
+                            break
+                        end
+                    end
+                end
+                
+                if isMurderer then
+                    local dist = (char.HumanoidRootPart.Position - hrp.Position).Magnitude
+                    if dist < shortest then
+                        shortest = dist
+                        murderer = player
+                    end
+                end
+            end
+        end
+    end
+    
+    -- Katil yakınsa kaç
+    if murderer and shortest < 25 then
+        local murdererPos = murderer.Character.HumanoidRootPart.Position
+        local escapeDir = (hrp.Position - murdererPos).Unit
+        local escapePos = hrp.Position + escapeDir * 15
+        
+        local humanoid = localChar:FindFirstChild("Humanoid")
+        if humanoid then
+            humanoid:MoveTo(escapePos)
+            print("🏃 Katilden kaçılıyor!")
+        end
+    end
+end
+
+-- ================================================
+-- İNSAN GİBİ RASTGELE YÜRÜME
+-- ================================================
+
+local function HumanLikeWalk()
+    if not Settings.AutoWalk then return end
+    if GetMyRole() == "Murderer" then return end -- Katil zaten hedefe gider
+    
+    local localChar = LocalPlayer.Character
+    if not localChar then return end
+    local humanoid = localChar:FindFirstChild("Humanoid")
+    if not humanoid then return end
+    
+    local hrp = localChar:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    
+    -- Rastgele hareket et (insan gibi)
+    if math.random(1, 100) < 5 then -- %5 ihtimalle yön değiştir
+        local randomAngle = math.random() * 2 * math.pi
+        local moveX = math.cos(randomAngle) * 10
+        local moveZ = math.sin(randomAngle) * 10
+        local targetPos = hrp.Position + Vector3.new(moveX, 0, moveZ)
+        humanoid:MoveTo(targetPos)
+        isMoving = true
+    end
+    
+    -- Rastgele zıpla (insan gibi)
+    if Settings.AutoJump and math.random(1, 100) < 3 then
+        humanoid:Jump()
+        isJumping = true
+    end
+end
+
+-- ================================================
+-- İNSAN GİBİ RASTGELE BAKMA
+-- ================================================
+
+local function HumanLikeLook()
+    if not Settings.AutoLook then return end
+    
+    -- Rastgele kamerayı çevir (insan gibi)
+    if math.random(1, 100) < 2 then
+        local randomYaw = math.random(-60, 60)
+        local randomPitch = math.random(-20, 20)
+        local newCFrame = Camera.CFrame * CFrame.Angles(
+            math.rad(randomPitch),
+            math.rad(randomYaw),
+            0
+        )
+        TweenService:Create(Camera, TweenInfo.new(0.5), {
+            CFrame = newCFrame
+        }):Play()
+    end
+end
+
+-- ================================================
+-- COİN TOPLA
+-- ================================================
+
+local function AutoCollect()
+    if not Settings.AutoCollect then return end
+    
+    local char = LocalPlayer.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    
+    for _, obj in pairs(workspace:GetDescendants()) do
+        if obj:IsA("BasePart") and obj.Name:lower():find("coin") then
+            local dist = (obj.Position - hrp.Position).Magnitude
+            if dist < 10 then
+                local cd = obj:FindFirstChildOfClass("ClickDetector")
+                if cd then
+                    pcall(function() fireclickdetector(cd) end)
+                end
+            end
+        end
+    end
+end
+
+-- ================================================
+-- HIZ VE NOCLIP
+-- ================================================
+
+local function SpeedAndNoClip()
+    local char = LocalPlayer.Character
+    if not char then return end
+    local humanoid = char:FindFirstChild("Humanoid")
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    
+    if humanoid then
+        if Settings.SpeedBoost then
+            humanoid.WalkSpeed = Settings.WalkSpeed
+            humanoid.JumpPower = Settings.JumpPower
+        else
+            humanoid.WalkSpeed = 16
+            humanoid.JumpPower = 50
+        end
+    end
+end
+
+-- ================================================
+-- OYUNCU TESPİTİ (Katil sesi, silah sesi vs.)
+-- ================================================
+
+local function DetectEvents()
+    -- Katil yaklaşma sesi vb. tespit
+    -- Bu kısım genişletilebilir
+end
+
+-- ================================================
+-- ANA DÖNGÜLER
+-- ================================================
+
+-- Ana bot döngüsü
+spawn(function()
+    while wait(0.5) do
+        if not Settings.BotActive then continue end
+        
+        pcall(function()
+            local role = GetMyRole()
+            
+            -- Rola göre hareket et
+            if role == "Murderer" then
+                AutoMurderer()
+            elseif role == "Sheriff" then
+                AutoSheriff()
+            else
+                AutoInnocent()
+            end
+            
+            -- Her zaman yapılanlar
+            AutoCollect()
+            HumanLikeWalk()
+            HumanLikeLook()
+            SpeedAndNoClip()
+            CreateESP()
+        end)
+    end
+end)
+
+-- ESP güncelleme döngüsü (daha sık)
+spawn(function()
+    while wait(0.3) do
+        if Settings.BotActive and Settings.ESP then
+            pcall(CreateESP)
+        end
+    end
+end)
+
+-- ================================================
+-- MENÜ
+-- ================================================
+
+local function CreateMenu()
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "AFKBot"
+    gui.ResetOnSpawn = false
+    gui.Parent = LocalPlayer.PlayerGui
+    
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0, 300, 0, 420)
+    frame.Position = UDim2.new(0.5, -150, 0.5, -210)
+    frame.BackgroundColor3 = Color3.new(0.05, 0.05, 0.15)
+    frame.BackgroundTransparency = 0.05
+    frame.Active = true
+    frame.Draggable = true
+    frame.Parent = gui
+    
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 12)
+    corner.Parent = frame
+    
+    -- Başlık
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, 0, 0, 45)
+    title.Text = "🤖 AFK OTOMATİK BOT v3.0"
+    title.TextColor3 = Color3.new(0.2, 0.8, 1)
+    title.TextScaled = true
+    title.Font = Enum.Font.GothamBold
+    title.BackgroundTransparency = 1
+    title.Parent = frame
+    
+    -- Rol gösterge
+    local roleLabel = Instance.new("TextLabel")
+    roleLabel.Size = UDim2.new(1, 0, 0, 25)
+    roleLabel.Position = UDim2.new(0, 0, 0, 45)
+    roleLabel.Text = "📌 Rol: " .. GetMyRole()
+    roleLabel.TextColor3 = Color3.new(1, 0.8, 0)
+    roleLabel.TextSize = 14
+    roleLabel.Font = Enum.Font.Gotham
+    roleLabel.BackgroundTransparency = 1
+    roleLabel.Parent = frame
+    
+    -- Durum
+    local statusLabel = Instance.new("TextLabel")
+    statusLabel.Size = UDim2.new(1, 0, 0, 20)
+    statusLabel.Position = UDim2.new(0, 0, 0, 70)
+    statusLabel.Text = "🟢 Bot Çalışıyor..."
+    statusLabel.TextColor3 = Color3.new(0.2, 0.9, 0.2)
+    statusLabel.TextSize = 12
+    statusLabel.Font = Enum.Font.SourceSans
+    statusLabel.BackgroundTransparency = 1
+    statusLabel.Parent = frame
+    
+    -- Scroll
+    local scroll = Instance.new("ScrollingFrame")
+    scroll.Size = UDim2.new(1, -10, 1, -130)
+    scroll.Position = UDim2.new(0, 5, 0, 95)
+    scroll.BackgroundTransparency = 1
+    scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+    scroll.ScrollBarThickness = 4
+    scroll.Parent = frame
+    
+    local y = 5
+    
+    local function Toggle(text, setting)
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(0.95, 0, 0, 30)
+        btn.Position = UDim2.new(0.025, 0, 0, y)
+        btn.Text = text .. ": " .. (Settings[setting] and "✅ AÇIK" or "❌ KAPALI")
+        btn.TextColor3 = Settings[setting] and Color3.new(0.2, 0.9, 0.2) or Color3.new(0.9, 0.2, 0.2)
+        btn.BackgroundColor3 = Color3.new(0.1, 0.1, 0.2)
+        btn.BorderSizePixel = 0
+        btn.Parent = scroll
+        
+        local btnCorner = Instance.new("UICorner")
+        btnCorner.CornerRadius = UDim.new(0, 5)
+        btnCorner.Parent = btn
+        
+        btn.MouseButton1Click:Connect(function()
+            Settings[setting] = not Settings[setting]
+            btn.Text = text .. ": " .. (Settings[setting] and "✅ AÇIK" or "❌ KAPALI")
+            btn.TextColor3 = Settings[setting] and Color3.new(0.2, 0.9, 0.2) or Color3.new(0.9, 0.2, 0.2)
+            if setting == "BotActive" then
+                statusLabel.Text = Settings.BotActive and "🟢 Bot Çalışıyor..." or "🔴 Bot Durduruldu"
+                statusLabel.TextColor3 = Settings.BotActive and Color3.new(0.2, 0.9, 0.2) or Color3.new(0.9, 0.2, 0.2)
+            end
+        end)
+        
+        y = y + 38
+    end
+    
+    -- Ana Kontrol
+    Toggle("🤖 Bot Aktif", "BotActive")
+    y = y + 10
+    
+    -- Rol Ayarları
+    local roleTitle = Instance.new("TextLabel")
+    roleTitle.Size = UDim2.new(1, 0, 0, 25)
+    roleTitle.Position = UDim2.new(0, 0, 0, y)
+    roleTitle.Text = "── ROL AYARLARI ──"
+    roleTitle.TextColor3 = Color3.new(0.6, 0.6, 0.6)
+    roleTitle.TextSize = 12
+    roleTitle.Font = Enum.Font.Gotham
+    roleTitle.BackgroundTransparency = 1
+    roleTitle.Parent = scroll
+    y = y + 30
+    
+    Toggle("🔪 Katil Otomatik", "AutoMurderer")
+    Toggle("🔫 Sheriff Otomatik", "AutoSheriff")
+    Toggle("🏃 Masum Otomatik", "AutoInnocent")
+    
+    y = y + 10
+    
+    -- İnsan Gibi Davranış
+    local humanTitle = Instance.new("TextLabel")
+    humanTitle.Size = UDim2.new(1, 0, 0, 25)
+    humanTitle.Position = UDim2.new(0, 0, 0, y)
+    humanTitle.Text = "── İNSAN GİBİ DAVRANIŞ ──"
+    humanTitle.TextColor3 = Color3.new(0.6, 0.6, 0.6)
+    humanTitle.TextSize = 12
+    humanTitle.Font = Enum.Font.Gotham
+    humanTitle.BackgroundTransparency = 1
+    humanTitle.Parent = scroll
+    y = y + 30
+    
+    Toggle("🚶 Rastgele Yürü", "AutoWalk")
+    Toggle("🦘 Rastgele Zıpla", "AutoJump")
+    Toggle("👀 Rastgele Bak", "AutoLook")
+    
+    y = y + 10
+    
+    -- Diğer Ayarlar
+    local otherTitle = Instance.new("TextLabel")
+    otherTitle.Size = UDim2.new(1, 0, 0, 25)
+    otherTitle.Position = UDim2.new(0, 0, 0, y)
+    otherTitle.Text = "── DİĞER AYARLAR ──"
+    otherTitle.TextColor3 = Color3.new(0.6, 0.6, 0.6)
+    otherTitle.TextSize = 12
+    otherTitle.Font = Enum.Font.Gotham
+    otherTitle.BackgroundTransparency = 1
+    otherTitle.Parent = scroll
+    y = y + 30
+    
+    Toggle("💰 Coin Topla", "AutoCollect")
+    Toggle("🎯 Aimbot", "Aimbot")
+    Toggle("👁 ESP", "ESP")
+    Toggle("⚡ Hız Artırma", "SpeedBoost")
+    
+    scroll.CanvasSize = UDim2.new(0, 0, 0, y + 30)
+    
+    -- Kapat butonu
+    local closeBtn = Instance.new("TextButton")
+    closeBtn.Size = UDim2.new(0.4, 0, 0, 30)
+    closeBtn.Position = UDim2.new(0.3, 0, 0, y + 10)
+    closeBtn.Text = "KAPAT"
+    closeBtn.TextColor3 = Color3.new(1, 1, 1)
+    closeBtn.BackgroundColor3 = Color3.new(0.8, 0.2, 0.2)
+    closeBtn.BorderSizePixel = 0
+    closeBtn.Parent = frame
+    
+    local closeCorner = Instance.new("UICorner")
+    closeCorner.CornerRadius = UDim.new(0, 5)
+    closeCorner.Parent = closeBtn
+    
+    closeBtn.MouseButton1Click:Connect(function()
+        frame.Visible = not frame.Visible
+    end)
+end
+
+-- ================================================
+-- BAŞLAT
+-- ================================================
+
+CreateMenu()
+
+print("========================================")
+print("🤖 AFK OTOMATİK BOT v3.0 YÜKLENDİ!")
+print("========================================")
+print("✅ TAM OTOMATİK - UYU RAKİPLERİN ÖLSÜN!")
+print("========================================")
+print("📌 ÖZELLİKLER:")
+print("  🔪 Katil isen otomatik öldür")
+print("  🔫 Sheriff isen otomatik ateş et")
+print("  🏃 Masum isen otomatik kaç")
+print("  🚶 İnsan gibi rastgele yürü")
+print("  👀 İnsan gibi etrafa bak")
+print("  🦘 Rastgele zıpla")
+print("  💰 Coin topla")
+print("  🎯 Aimbot + ESP")
+print("========================================")
+print("🟢 Bot Aktif - Sadece izle ve kazan!")
+print("========================================")
